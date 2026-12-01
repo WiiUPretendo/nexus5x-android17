@@ -1,0 +1,143 @@
+name: Build Nexus 5X Android 17
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      vendor_size:
+        description: 'Vendor image filesystem size (e.g. 248M for eMMC, 384M for NBD)'
+        required: false
+        default: '248M'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            e2fsprogs unzip xz-utils bzip2 curl \
+            python3 python3-venv python3-pip cpio
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK and keys
+        env:
+          ADB_PUBKEY: ${{ secrets.ADB_PUBKEY }}
+        run: |
+          mkdir -p "$HOME/Android" "$HOME/.android"
+          ln -sfn /usr/local/lib/android/sdk "$HOME/Android/Sdk"
+          ls -la "$HOME/Android/Sdk/build-tools" "$HOME/Android/Sdk/platforms"
+
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          if [ -n "$ADB_PUBKEY" ]; then
+            printf '%s\n' "$ADB_PUBKEY" > "$HOME/.android/adbkey.pub"
+          elif [ ! -f "$HOME/.android/adbkey.pub" ]; then
+            "$HOME/Android/Sdk/platform-tools/adb" keygen "$HOME/.android/adbkey"
+          fi
+
+      - name: Fetch external sources and toolchain
+        env:
+          CLEAN_ZIPS: '1'
+        run: |
+          chmod +x scripts/fetch-sources.sh
+          bash scripts/fetch-sources.sh
+
+      - name: Build static BusyBox
+        run: |
+          mkdir -p ../nexus5x-linux-6.12-wip/src
+          tar xf downloads/busybox-1.36.1.tar.bz2 -C ../nexus5x-linux-6.12-wip/src
+          bash ../nexus5x-linux-6.12-wip/scripts/build-busybox.sh
+
+      - name: Build kernel and modules
+        run: |
+          export PATH="$PWD/tools/kotlinc/bin:$PATH"
+          kotlin scripts/build-kernel.main.kts
+
+      - name: Build Mesa (freedreno)
+        run: |
+          export PATH="$PWD/tools/kotlinc/bin:$PATH"
+          mkdir -p src
+          kotlin scripts/build-mesa.main.kts
+
+      - name: Build vendor overlays
+        run: |
+          export PATH="$PWD/tools/kotlinc/bin:$PATH"
+          kotlin scripts/build-overlays.main.kts
+
+      - name: Build HALs
+        run: |
+          export PATH="$PWD/tools/kotlinc/bin:$PATH"
+          kotlin scripts/build-hal.main.kts
+
+      - name: Build vendor image
+        env:
+          VENDOR_SIZE: ${{ inputs.vendor_size || '248M' }}
+        run: |
+          export PATH="$PWD/tools/kotlinc/bin:$PATH"
+          kotlin scripts/make-vendor.main.kts
+
+      - name: Build boot images
+        run: |
+          export PATH="$PWD/tools/kotlinc/bin:$PATH"
+          export BUSYBOX="$PWD/../nexus5x-linux-6.12-wip/out/busybox/busybox"
+          kotlin scripts/build-bootimg.main.kts
+
+      - name: Build test apps
+        run: |
+          export PATH="$PWD/tools/kotlinc/bin:$PATH"
+          export JDK="$JAVA_HOME"
+          kotlin scripts/build-apps.main.kts
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus5x-android17-images
+          if-no-files-found: error
+          path: |
+            out/boot-android-rev-10.img
+            out/boot-android-rev-101.img
+            out/vendor.img
+            out/apps/SensorTest.apk
+            out/apps/LightsTest.apk
+
+      - name: Create GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/boot-android-rev-10.img
+            out/boot-android-rev-101.img
+            out/vendor.img
+            out/apps/SensorTest.apk
+            out/apps/LightsTest.apk

@@ -20,8 +20,8 @@ fun newest(dir: File, prefix: String = ""): File =
     } ?: die("nothing in $dir")
 
 val SDK = HOME.resolve("Android/Sdk")
-val BT = File(env("BT", newest(SDK.resolve("build-tools")).path))
-val JAR = File(env("JAR", newest(SDK.resolve("platforms"), "android-").resolve("android.jar").path))
+val BT = File(System.getenv("BT")?.takeIf { it.isNotEmpty() } ?: newest(SDK.resolve("build-tools")).path)
+val JAR = File(System.getenv("JAR")?.takeIf { it.isNotEmpty() } ?: newest(SDK.resolve("platforms"), "android-").resolve("android.jar").path)
 val KOTLIN = TOP.resolve("tools/kotlinc")
 // d8 and apksigner run the first `java` on PATH: it must be 11+
 val JDK = File(env("JDK", "/usr/lib/jvm/java-21-openjdk-amd64"))

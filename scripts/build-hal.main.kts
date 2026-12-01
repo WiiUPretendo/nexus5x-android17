@@ -21,7 +21,7 @@ import java.io.File
 import java.nio.file.Files
 
 val SDK = HOME.resolve("Android/Sdk")
-val AIDL = File(env("AIDL", SDK.resolve("build-tools").listFiles()!!.maxBy { it.name }.resolve("aidl").path))
+val AIDL = File(System.getenv("AIDL")?.takeIf { it.isNotEmpty() } ?: SDK.resolve("build-tools").listFiles()!!.maxBy { it.name }.resolve("aidl").path)
 val NDK = File(env("NDK", TOP.resolve("tools/android-ndk-r28c").path))
 val NDK_BIN = NDK.resolve("toolchains/llvm/prebuilt/linux-x86_64/bin")
 val GSI = TOP.resolve("downloads/gsi/extracted/system.img")

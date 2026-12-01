@@ -13,7 +13,9 @@ import java.io.File
 import java.io.RandomAccessFile
 
 val VER = "6.12.112"
-val TARBALL = File(env("TARBALL", "$HOME/bullhead-linux/downloads/linux-$VER.tar.xz"))
+val TARBALL = File(System.getenv("TARBALL")?.takeIf { it.isNotEmpty() }
+    ?: TOP.resolve("downloads/linux-$VER.tar.xz").takeIf { it.isFile }?.path
+    ?: "$HOME/bullhead-linux/downloads/linux-$VER.tar.xz")
 val KSRC = TOP.resolve("src/linux-$VER-android")
 val KOUT = OUT.resolve("kernel")
 val FRAGMENTS = listOf(BASE.resolve("scripts/kernel.config"), TOP.resolve("config/android.config"))
